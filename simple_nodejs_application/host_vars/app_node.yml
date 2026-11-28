@@ -1,0 +1,8 @@
+# Connection details for the private app server.
+# Get the IPs from `terraform output` and the key from SSM (see the ssh_key_instructions output).
+# For real environments, encrypt this file with Ansible Vault: ansible-vault encrypt host_vars/app_node.yml
+app_private_ip: <private EC2 ip>
+ansible_user: ubuntu
+bastion_user: ubuntu
+bastion_public_ip: <The bastion host's IP>
+private_key_path: <The path to the private key file>

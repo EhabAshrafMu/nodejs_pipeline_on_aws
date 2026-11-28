@@ -1,206 +1,157 @@
 # 🚀 Node.js CI/CD Pipeline on AWS using Terraform, Ansible, Jenkins, and Docker 🚀
 This project is for learning purposes only.
 
-This project demonstrates how to set up a complete CI/CD pipeline for a Node.js application on AWS using several DevOps tools and services. The project includes infrastructure provisioning with Terraform, configuration management with Ansible, continuous integration and deployment with Jenkins, and containerization using Docker.
-
-## Project Structure
-
-The project is organized into the following directory structure:
+This project sets up a complete CI/CD pipeline for a Node.js application on AWS. Terraform provisions a private network and servers, Ansible configures the app server, and Jenkins builds and deploys the app as a Docker container. The app server has no public IP: everything reaches it through a bastion host.
 
 ## 📁 Project Structure
 
 ```bash
 .
 ├── infrstructure_using_terraform
-│   ├── amidata.tf
-│   ├── backend.tf
-│   ├── compute_resources.tf
-│   ├── Jenkinsfile
-│   ├── main.tf
-│   ├── network
-│   │   ├── internetgw.tf
-│   │   ├── natgateway.tf
-│   │   ├── output.tf
-│   │   ├── routetables.tf
-│   │   ├── subnets.tf
-│   │   ├── variables.tf
-│   │   └── vpc.tf
-│   ├── output.tf
-│   ├── README.md
-│   ├── secrets.tf
-│   ├── securitygroups.tf
-│   └── variables.tf
-├── Jenkinsfile
+│   ├── amidata.tf              # Looks up the latest official Ubuntu 22.04 AMI
+│   ├── backend.tf              # Encrypted S3 remote state with native locking
+│   ├── compute_resources.tf    # Bastion (public subnet) and app server (private subnet)
+│   ├── environments
+│   │   └── dev.tfvars          # Non-secret dev settings used by the pipeline
+│   ├── Jenkinsfile             # Infrastructure pipeline (plan, approve, apply)
+│   ├── main.tf                 # Provider and network module
+│   ├── network                 # Reusable module: VPC, subnets, IGW, NAT, route tables
+│   │   ├── internetgw.tf
+│   │   ├── natgateway.tf
+│   │   ├── output.tf
+│   │   ├── routetables.tf
+│   │   ├── subnets.tf
+│   │   ├── variables.tf
+│   │   └── vpc.tf
+│   ├── output.tf
+│   ├── README.md
+│   ├── secrets.tf              # Generates the SSH key and stores it in SSM Parameter Store
+│   ├── securitygroups.tf
+│   ├── variables.tf
+│   └── versions.tf             # Terraform and provider version pins
+├── Jenkinsfile                 # Application deployment pipeline
 └── simple_nodejs_application
     ├── ansible.cfg
-    ├── deploy_node_app.yml
-    ├── dockerfile
+    ├── deploy_node_app.yml     # Installs Docker and Git on the app server
+    ├── Dockerfile
     ├── host_vars
-    │   └── node_app.yml
+    │   └── app_node.yml        # Connection details for the app server
     ├── inventory
     └── nodeapp
         ├── app.js
         └── package.json
 ```
-### Directories and Their Roles:
-- **infrastructure_using_terraform**: Contains Terraform files that define and provision the AWS infrastructure (VPC, EC2, Security Groups, NAT Gateway, and more).
-- **simple_nodejs_application**: Contains the Node.js application along with Ansible playbooks for deploying the application to EC2 instances.
-- **Jenkinsfile**: Defines the pipeline for Jenkins, including stages for building and deploying the application.
 
-## Setup Instructions
-### We can create a pipeline here with Jenkins. We can adjust it to our usecase, whether we want it to be triggered upon any commit to the original app repo to test it, or any other trigger. We can also make the deployment pipeline to be dependant on this pipeline.
-### Step 1: Set up AWS Infrastructure with Terraform
-
-1. Clone the repository.
-2. Navigate to the `infrastructure_using_terraform` directory.
-3. Initialize Terraform:
-
-   ```bash
-   terraform init
-Apply the Terraform configuration to provision the required AWS resources:
-
-   ```bash
-   terraform apply --vars-file=dev.tfvars
-   ```
-This will create:
-1. VPC with subnets.
-2. EC2 instances (public and private).
-3. NAT Gateway for outbound internet access from private instances.
-4. Security groups, route tables, and internet gateway for networking.
-
-### Step 2: Configure our servers using Ansible.
-# we can further automate this process also but we will manually configure this.
-1. Update the variables to include the private ip and the public ip of the servers and reference the generated private key.
-2. Run the playbook:
-  ```bash
-   ansible-playbook -i inventory deploy_node_app.yml
-   ```
-
-### Step 3: Set up Jenkins Pipeline
-
-# Jenkins Pipeline for Node.js Application Deployment
-
-This repository contains a CI/CD pipeline for deploying a containerized Node.js application to a private AWS EC2 instance through a bastion host.
-
-## Pipeline Overview
-
-The Jenkins pipeline automates the process of:
-1. Cloning the repository
-2. Copying application files to a bastion host
-3. Transferring files to a private EC2 instance
-4. Building a Docker image on the EC2 instance
-5. Deploying the application as a Docker container
-6. Verifying the deployment
-
-## Prerequisites
-
-- Jenkins server with the following plugins:
-  - Git plugin
-  - SSH Agent plugin
-  - Credentials plugin
-- AWS infrastructure:
-  - A private EC2 instance (not directly accessible from the internet)
-  - A bastion host (with public access)
-- Docker installed on:
-  - Jenkins server (optional)
-  - The private EC2 instance
-- SSH keys that allow:
-  - Jenkins to connect to the bastion host
-  - The bastion host to connect to the private EC2 instance
-
-## Configuration
-
-### Jenkins Credentials
-
-1. Create an SSH credential in Jenkins:
-   - Go to **Jenkins Dashboard** → **Manage Jenkins** → **Credentials** → **System** → **Global credentials**
-   - Add a new SSH private key credential with ID: `ssh-to-access-the-private-ec2`
-   - The private key should be authorized for both the bastion host and the private EC2 instance
-
-### Environment Variables
-
-Set up the following environment variables in Jenkins:
-
-| Variable | Description |
-|----------|-------------|
-| `EC2_PRIVATE_IP` | Private IP address of the EC2 instance |
-| `BASTION_HOST_IP` | Public IP address of the bastion host |
-| `APP_NAME` | Name of your application (used for container naming) |
-| `GIT_REPO` | Git repository URL containing your application code |
-
-These can be configured at either:
-- **Global level**: In Jenkins system configuration
-- **Job level**: In the specific pipeline job configuration
-- **Jenkinsfile**: Already using default values for some parameters
-
-### Jenkinsfile Explanation:
-
-## Deployment Architecture
+## Architecture
 
 ```
 ┌─────────────┐     ┌──────────────┐     ┌───────────────────┐
 │             │     │              │     │                   │
 │   Jenkins   ├────►│  Bastion     ├────►│  Private EC2      │
-│   Server    │     │  Host        │     │  Instance         │
+│   Server    │ SSH │  Host        │ SSH │  Instance         │
 │             │     │  (Public IP) │     │  (Private IP)     │
-└─────────────┘     └──────────────┘     └───────────────────┘
-                                                  │
-                                                  ▼
+└─────────────┘     └──────────────┘     └─────────┬─────────┘
+                    public subnet        private   │ outbound only
+                                         subnet    ▼ via NAT Gateway
                                          ┌───────────────────┐
-                                         │  Docker           │
-                                         │  Container        │
-                                         │  (Node.js App)    │
+                                         │  Docker container │
+                                         │  (Node.js app)    │
                                          └───────────────────┘
 ```
 
-## How It Works
+- **Network:** a VPC with a public subnet (route to the Internet Gateway) and a private subnet (route to a NAT Gateway). The app server can download packages but can't be reached from the internet.
+- **Access:** the app server's security group accepts SSH **only from the bastion's security group**. Port 3000 is open only inside the VPC.
+- **Keys:** Terraform generates a 4096-bit SSH key pair and stores the private key in SSM Parameter Store as a SecureString.
+- **Jump, don't copy:** Jenkins and Ansible tunnel through the bastion (ProxyJump / ProxyCommand). No code or keys are stored on the bastion.
 
-1. **Clone Repository**: The pipeline starts by cleaning the workspace and cloning the Git repository containing the Node.js application code.
+## Setup Instructions
 
-2. **Copy Files to Bastion Host**: The application files are copied to a deployment directory on the bastion host using SCP.
+### Step 1: Set up AWS infrastructure with Terraform
 
-3. **Deploy to EC2**: From the bastion host, the files are copied to the private EC2 instance, where:
-   - A Docker image is built from the Dockerfile
-   - Any existing container with the same name is stopped and removed
-   - A new container is started with the appropriate port mapping
-   - Old Docker images are pruned to save disk space
+1. Clone the repository and go to `infrstructure_using_terraform`.
+2. Review `environments/dev.tfvars`. Set `allowed_ssh_cidr` to your own IP (`x.x.x.x/32`).
+3. Initialize Terraform (requires Terraform 1.10+), then commit the generated `.terraform.lock.hcl`:
+   ```bash
+   terraform init
+   ```
+4. Plan and apply:
+   ```bash
+   terraform plan -var-file=environments/dev.tfvars -out=tfplan
+   terraform apply tfplan
+   ```
+5. Get the IPs and the private key:
+   ```bash
+   terraform output bastion_public_ip
+   terraform output application_private_ip
+   terraform output -raw ssh_key_instructions   # prints the command to fetch the key from SSM
+   ```
 
-4. **Verify Deployment**: The pipeline checks if the container is running successfully on the EC2 instance.
+Or run it through Jenkins with `infrstructure_using_terraform/Jenkinsfile`: init, format check, validate, saved plan, **manual approval**, apply that exact plan, then trigger the deploy job with the new IPs.
+
+### Step 2: Configure the app server with Ansible
+
+1. Fill in `simple_nodejs_application/host_vars/app_node.yml` with the IPs and the path to the private key. For anything real, encrypt it with `ansible-vault encrypt`.
+2. From `simple_nodejs_application`, run:
+   ```bash
+   ansible-playbook deploy_node_app.yml
+   ```
+
+### Step 3: Set up the Jenkins deployment pipeline
+
+Required plugins: Git, SSH Agent, Credentials, Pipeline, Workspace Cleanup.
+
+1. **Credentials:** add an "SSH Username with private key" credential with ID `ssh-to-access-the-private-ec2` (user `ubuntu`, the key from SSM). The same key works for the bastion and the app server.
+2. **Variables:** set `APP_NAME` and `GIT_REPO` (this repo, or any repo with the same `simple_nodejs_application/` layout) as global or job variables. `EC2_PRIVATE_IP` and `BASTION_HOST_IP` are job parameters that the infra pipeline passes in. You can also set them as global variables.
+3. Create a pipeline job named `deploy-nodejs-app` that uses the root `Jenkinsfile`.
+
+## How the deployment pipeline works
+
+1. **Check Inputs:** fails early if the IPs are missing.
+2. **Clone Repository:** clean workspace, clone `GIT_REPO`.
+3. **Trust Bastion Host Key:** adds the bastion's key to `known_hosts`. Options on the ssh command line don't apply to `-J` jump hosts, so this has to happen first.
+4. **Deploy:** through the bastion with ProxyJump, copies only the `Dockerfile` and `nodeapp/` to the app server, builds an image tagged with the build number, replaces the running container, and keeps the 3 newest images for rollback.
+5. **Verify:** curls the app on the server until it returns HTTP 200 (up to ~30 seconds). If it doesn't, the build fails and prints the container logs.
+
+### Rolling back
+
+The last 3 builds are kept on the app server. To go back to a previous build:
+```bash
+docker images <APP_NAME>          # see available build numbers
+docker rm -f <APP_NAME>
+docker run -d --name <APP_NAME> -p 3000:3000 --restart unless-stopped <APP_NAME>:<previous build>
+```
 
 ## Security Considerations
 
-- SSH keys are managed securely through Jenkins credentials
-- StrictHostKeyChecking is disabled for automation purposes
-- The private EC2 instance is not directly accessible from the internet
-- Communication happens through the bastion host
+- The private server has no public IP and only accepts SSH from the bastion's security group.
+- The SSH key lives in SSM Parameter Store and in Jenkins credentials. It is never stored on the bastion.
+- Host keys use `StrictHostKeyChecking=accept-new`: a host is trusted on first connection, and the connection is refused if its key later changes.
+- Terraform state is stored encrypted in S3 with locking. **Note:** the generated private key is also written to Terraform state, which is why the pipeline never archives state or plan files.
+- The container runs as a non-root user.
+
+## Known limitations and next steps
+
+These are deliberate simplifications for a learning project, and what I'd change for production:
+
+- **Replace the bastion with SSM Session Manager:** no open port 22, no SSH keys, IAM-controlled and logged access.
+- **Zero-downtime deploys:** the container is stopped before the new one starts. An ALB with two targets (or blue/green) would avoid the gap and also make the app publicly reachable.
+- **Build once, deploy many:** build the image in CI and push it to ECR, so the server only pulls and runs it.
+- **No long-lived AWS keys:** run Jenkins on EC2 with an IAM instance profile instead of access keys in Jenkins credentials.
+- **Don't generate the key in Terraform:** create it outside Terraform (or drop SSH with Session Manager) so it never lands in state.
+- **High availability:** one NAT Gateway and one app server in a single AZ each.
 
 ## Troubleshooting
 
-### Common Issues
-
-1. **SSH Connection Failures**:
-   - Ensure the SSH private key is correctly added to Jenkins credentials
-   - Verify the EC2 and bastion host security groups allow SSH traffic
-   - Check that the SSH user (default: ubuntu) is correct for your instances
-
-2. **Docker Build Failures**:
-   - Verify Docker is installed on the EC2 instance
-   - Ensure the EC2 user has permissions to run Docker commands
-   - Check if the Dockerfile is valid and present in the repository
-
-3. **Container Not Starting**:
-   - Check if port 3000 is already in use on the EC2 instance
-   - Examine Docker logs: `docker logs [APP_NAME]`
-   - Verify the Node.js application starts correctly
-
-## Customization
-
-- **Change ports**: Modify the `CONTAINER_PORT` and `HOST_PORT` variables in the environment section
-- **Use a different branch**: Update the git branch parameter in the Clone Repository stage
-- **Add notifications**: Implement notification logic in the post sections (Slack, email, etc.)
-- **Adjust resource limits**: Add Docker resource constraints to the run command
+1. **SSH connection failures**
+   - Check that the Jenkins credential holds the right key and the user is `ubuntu`.
+   - Check that `allowed_ssh_cidr` includes the Jenkins server's public IP.
+   - `Host key verification failed` after recreating a server with the same IP: remove the old entry with `ssh-keygen -R <ip>`.
+2. **Docker build failures**
+   - Make sure the Ansible playbook has run, so Docker is installed and `ubuntu` is in the `docker` group.
+3. **Verify stage fails**
+   - The pipeline prints the last 50 log lines. On the server: `docker logs <APP_NAME>`.
+   - Check that nothing else is using port 3000.
 
 ## Contributing
 
 Please reach out to me if you have any advice. This is for learning purposes only.
-
