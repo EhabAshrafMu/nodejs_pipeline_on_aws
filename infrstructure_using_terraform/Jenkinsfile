@@ -1,7 +1,7 @@
 pipeline {
     agent any
-    
-    // Configure triggers to respond to application code changes
+
+    // Configure triggers to respond to infrastructure code changes
     triggers {
         // Poll SCM every 5 minutes for changes
         pollSCM('H/5 * * * *')
@@ -10,16 +10,16 @@ pipeline {
     environment {
         AWS_ACCESS_KEY_ID     = credentials('aws-access-key')
         AWS_SECRET_ACCESS_KEY = credentials('aws-secret-key')
-        AWS_DEFAULT_REGION    = 'us-east-1'
+        // Must match the region in backend.tf and dev.tfvars
+        AWS_DEFAULT_REGION    = 'eu-north-1'
         // Add path to terraform if not in default PATH
         PATH                  = "${env.PATH}:/usr/local/bin"
-        // Add variables for tracking state and workspace
-        TF_WORKSPACE          = "dev"
-        TF_VAR_FILE           = "environments/dev.tfvars"
-        // Add app info to track which application triggered the change
-        APP_NAME              = "${env.APP_NAME}"
-        // Add variable to control output verbosity
-        TF_LOG                = "INFO"
+        // Variables file, relative to the Terraform directory
+        TF_VAR_FILE           = 'environments/dev.tfvars'
+        // Terraform code lives in this subfolder, not at the repo root
+        TF_DIR                = 'infrstructure_using_terraform'
+        // Stop Terraform from prompting for input in CI
+        TF_IN_AUTOMATION      = 'true'
     }
 
     stages {
@@ -31,36 +31,40 @@ pipeline {
                 checkout scm
             }
         }
-        
+
         stage('Terraform Init') {
             steps {
-                // Initialize Terraform with proper backend configuration
-                sh 'terraform init -reconfigure'
+                dir("${TF_DIR}") {
+                    sh 'terraform init -input=false -reconfigure'
+                }
             }
         }
 
         stage('Terraform Format Check') {
             steps {
-                // Check formatting of terraform code
-                sh 'terraform fmt -check -recursive'
+                dir("${TF_DIR}") {
+                    sh 'terraform fmt -check -recursive'
+                }
             }
         }
 
         stage('Terraform Validate') {
             steps {
-                // Validate terraform code
-                sh 'terraform validate'
+                dir("${TF_DIR}") {
+                    sh 'terraform validate'
+                }
             }
         }
 
         stage('Terraform Plan') {
             steps {
-                // Create and save plan
-                sh 'terraform plan -var-file="${TF_VAR_FILE}" -out=tfplan'
-                // Display the plan in the console
-                sh 'terraform show -no-color tfplan > tfplan.txt'
-                // Archive the plan for review
-                archiveArtifacts artifacts: 'tfplan.txt', allowEmptyArchive: true
+                dir("${TF_DIR}") {
+                    // Create and save plan
+                    sh 'terraform plan -input=false -var-file="${TF_VAR_FILE}" -out=tfplan'
+                    // Human-readable copy of the plan for review
+                    sh 'terraform show -no-color tfplan > tfplan.txt'
+                    archiveArtifacts artifacts: 'tfplan.txt', allowEmptyArchive: true
+                }
             }
         }
 
@@ -73,27 +77,24 @@ pipeline {
 
         stage('Terraform Apply') {
             steps {
-                // Apply the saved plan
-                sh 'terraform apply -auto-approve tfplan'
+                dir("${TF_DIR}") {
+                    // Apply exactly the plan that was reviewed
+                    sh 'terraform apply -input=false tfplan'
+                }
             }
         }
-        
+
         stage('Extract Outputs') {
             steps {
-                // Output terraform output variables for use in other pipelines
-                sh 'terraform output -json > tf_outputs.json'
-                archiveArtifacts artifacts: 'tf_outputs.json', allowEmptyArchive: true
-                
-                // Extract specific outputs if needed for application deployment
-                script {
-                    def outputs = readJSON file: 'tf_outputs.json'
-                    // Example of extracting EC2 instance IPs
-                    env.EC2_PRIVATE_IP = outputs.private_ec2_ip?.value
-                    env.BASTION_HOST_IP = outputs.bastion_host_ip?.value
-                    
-                    // Save these to a file for later use
-                    writeFile file: 'infrastructure_outputs.txt', text: "EC2_PRIVATE_IP=${env.EC2_PRIVATE_IP}\nBASTION_HOST_IP=${env.BASTION_HOST_IP}"
-                    archiveArtifacts artifacts: 'infrastructure_outputs.txt', allowEmptyArchive: true
+                dir("${TF_DIR}") {
+                    script {
+                        // Read only the two IPs the deploy pipeline needs (not the full output set)
+                        env.EC2_PRIVATE_IP  = sh(script: 'terraform output -raw application_private_ip', returnStdout: true).trim()
+                        env.BASTION_HOST_IP = sh(script: 'terraform output -raw bastion_public_ip', returnStdout: true).trim()
+
+                        writeFile file: 'infrastructure_outputs.txt', text: "EC2_PRIVATE_IP=${env.EC2_PRIVATE_IP}\nBASTION_HOST_IP=${env.BASTION_HOST_IP}\n"
+                        archiveArtifacts artifacts: 'infrastructure_outputs.txt', allowEmptyArchive: true
+                    }
                 }
             }
         }
@@ -102,22 +103,19 @@ pipeline {
     post {
         success {
             echo 'Infrastructure provisioning succeeded!'
-            // Trigger application deployment pipeline if needed
+            // Trigger the application deployment pipeline with the new IPs
             build job: 'deploy-nodejs-app', parameters: [
                 string(name: 'EC2_PRIVATE_IP', value: "${env.EC2_PRIVATE_IP}"),
                 string(name: 'BASTION_HOST_IP', value: "${env.BASTION_HOST_IP}")
             ], wait: false
         }
-        
+
         failure {
             echo 'Infrastructure provisioning failed!'
-            // Send notifications
         }
-        
+
         always {
-            // Archive terraform files and state files
-            archiveArtifacts artifacts: '**/*.tf, **/*.tfvars, **/*.tfstate*', allowEmptyArchive: true
-            // Clean workspace
+            // Never archive state or plan files: they contain secrets (including the generated SSH key)
             cleanWs(patterns: [[pattern: '**/.terraform/**', type: 'EXCLUDE']])
         }
     }

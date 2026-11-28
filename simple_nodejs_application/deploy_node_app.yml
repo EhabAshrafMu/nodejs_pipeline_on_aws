@@ -4,52 +4,62 @@
   become: true
   tasks:
     - name: Update APT package index
-      apt:
-        update_cache: yes
+      ansible.builtin.apt:
+        update_cache: true
         cache_valid_time: 3600
 
     - name: Install required packages for Docker
-      apt:
+      ansible.builtin.apt:
         name:
-          - apt-transport-https
           - ca-certificates
           - curl
-          - software-properties-common
         state: present
 
-    - name: Add Docker GPG key
-      apt_key:
+    - name: Create the APT keyrings directory
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
+
+    # apt-key is deprecated on Ubuntu 22.04+, so the key goes into a keyring file instead
+    - name: Download Docker's official GPG key
+      ansible.builtin.get_url:
         url: https://download.docker.com/linux/ubuntu/gpg
-        state: present
+        dest: /etc/apt/keyrings/docker.asc
+        mode: "0644"
 
+    # Use the server's own Ubuntu release (jammy on 22.04) instead of a hardcoded one
     - name: Add Docker repository
-      apt_repository:
-        repo: deb [arch=amd64] https://download.docker.com/linux/ubuntu focal stable
+      ansible.builtin.apt_repository:
+        repo: >-
+          deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc]
+          https://download.docker.com/linux/ubuntu {{ ansible_facts['distribution_release'] }} stable
         state: present
         filename: docker
 
     - name: Install Docker Engine
-      apt:
+      ansible.builtin.apt:
         name:
           - docker-ce
           - docker-ce-cli
           - containerd.io
-        state: latest
-        update_cache: yes
+          - docker-buildx-plugin
+        state: present
+        update_cache: true
 
     - name: Install Git
-      apt:
+      ansible.builtin.apt:
         name: git
         state: present
 
     - name: Ensure Docker service is running
-      service:
+      ansible.builtin.service:
         name: docker
         state: started
-        enabled: yes
+        enabled: true
 
-    - name: Add current user to docker group
-      user:
+    - name: Add the SSH user to the docker group
+      ansible.builtin.user:
         name: "{{ ansible_user }}"
         groups: docker
-        append: yes
+        append: true

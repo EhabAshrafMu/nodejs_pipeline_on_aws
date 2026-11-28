@@ -1,13 +1,27 @@
 # Ignore the .terraform directory where provider binaries are stored
 .terraform/
 
-# Ignore Terraform lock files
-.terraform.lock.hcl
+# Note: .terraform.lock.hcl is intentionally NOT ignored. Commit it after
+# `terraform init` so every run uses the same provider versions.
 
 # Ignore Terraform state files (these are sensitive and should never be committed)
 terraform.tfstate
 terraform.tfstate.backup
+*.tfstate
+*.tfstate.*
 
-# Ignore any other sensitive or temporary files Terraform generates
+# Saved plans can contain sensitive values
+tfplan
+*.tfplan
+
+# Ignore tfvars files that may hold secrets...
 *.tfvars
 *.tfvars.json
+# ...except the non-secret dev settings the pipeline uses
+!infrstructure_using_terraform/environments/dev.tfvars
+
+# Node
+node_modules/
+
+# Private keys fetched from SSM
+*.pem
