@@ -11,14 +11,11 @@ resource "aws_instance" "bastion_host" {
     Name = "${var.project_tag}-bastion"
   }
 
-  depends_on = [module.network.my_internet_gateway]
-
-  provisioner "local-exec" {
-    command = "echo ${self.private_ip}"
-  }
+  # The bastion needs the Internet Gateway (inside the network module) before it is reachable
+  depends_on = [module.network]
 }
 
-# 12. Create EC2 (Private Host) in Private Subnet
+#  Create EC2 (Private Host) in Private Subnet
 resource "aws_instance" "application" {
   ami                    = data.aws_ami.ubuntu.id
   instance_type          = var.instance_type

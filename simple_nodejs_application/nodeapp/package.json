@@ -1,14 +1,13 @@
 {
   "name": "nodeapp",
   "version": "1.0.0",
-  "description": "",
+  "description": "Simple Express app deployed through the Jenkins pipeline",
   "main": "app.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node app.js"
   },
-  "keywords": [],
-  "author": "",
   "license": "ISC",
   "dependencies": {
-    "express": "^4.17.1"  }
+    "express": "^4.21.2"
+  }
 }
